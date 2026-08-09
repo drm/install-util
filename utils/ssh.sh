@@ -2,7 +2,8 @@
 ssh_verify() {
 	local app;
 	local d;
-	_query <<< "SELECT ssh FROM server WHERE ssh IS NOT NULL" | while read -r s; do
+	# server.name is the ssh alias; the legacy 'ssh' column is not consulted.
+	_query <<< "SELECT name FROM server WHERE name <> 'local'" | while read -r s; do
 		ssh -n "$s" echo "Hello from $s";
 	done;
 	for d in "$ROOT/apps/"*; do
