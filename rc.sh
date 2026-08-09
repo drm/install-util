@@ -40,6 +40,29 @@ _add_declared_vars() {
 	echo "$__current_build_vars $(comm -1 -3 <(echo "$__names_before" | sort) <(echo "$__names_after" | sort))"
 }
 
+## Checksums of the framework's config lookups, for override detection.
+_framework_fn_sums() {
+	local fn
+	for fn in $(declare -F | awk '{print $3}' | grep -E '^_cfg_get_' | sort); do
+		echo "$fn $(declare -f "$fn" | cksum | cut -d' ' -f1)"
+	done
+}
+
+## Warn when project.sh replaces a framework function. Overriding is allowed --
+## project.sh is sourced last on purpose -- but a silently different signature
+## is a real hazard: _cfg_get_ip takes <env> <app>, and two projects define it
+## reversed, so deleting their override would swap the arguments unnoticed.
+_check_overrides() {
+	local before="$1" after="$2" fn sum_after sum_before
+	while read -r fn sum_after; do
+		[ -n "$fn" ] || continue
+		sum_before="$(awk -v n="$fn" '$1==n {print $2}' <<< "$before")"
+		if [ -n "$sum_before" ] && [ "$sum_before" != "$sum_after" ]; then
+			echo "WARNING: project.sh redefines framework function '$fn'; see ${UTIL_ROOT/#$ROOT\//}/cfg.sh for the expected signature." >&2
+		fi
+	done <<< "$after"
+}
+
 _is_debugging_global() {
 	[ "${BASH_STARTUP_FLAGS/x}" != "${BASH_STARTUP_FLAGS}" ]
 }
@@ -64,13 +87,15 @@ _prelude() {
 		echo "Missing ROOT. See README.md for details."
 		exit;
 	fi
-	export build_vars="DEBUG ENV VERSION resources artifacts"
+	export build_vars="DEBUG ENV SERVER VERSION resources artifacts"
 	if [ -f "$ROOT/project.sh" ]; then
+		local fns_before; fns_before="$(_framework_fn_sums)"
 		vars_before="$(declare -p)"
 		# shellcheck disable=SC1091
 		source "$ROOT/project.sh"
 		build_vars="$(_add_declared_vars "$build_vars" "$vars_before" "$(declare -p)")"
 		vars_before=""
+		_check_overrides "$fns_before" "$(_framework_fn_sums)"
 	fi
 	export PS1="server-config [$NAMESPACE] "
 	export PS4="+ \033[0;37m[debug]\033[0m"' $(date +"%Y-%m-%dT%H:%M:%S.%N") ${BASH_SOURCE:-1}:${LINENO:-} ${FUNCNAME[0]:-main}() - '
@@ -79,8 +104,8 @@ _prelude() {
 	if [ -v DEBUG ]; then
 		case "$DEBUG" in
 			1) DEBUG="ixp"; ;;
-			2) DEBUG="ixpvSO"; ;;
-			3) DEBUG="ixpvSOXD"; ;;
+			2) DEBUG="ixpvsO"; ;;
+			3) DEBUG="ixpvsOXD"; ;;
 			"?")
 				cat <<-EOF
 					DEBUG contains debug flags:
@@ -98,8 +123,8 @@ _prelude() {
 					Shortcuts are:
 
 					 1 - ixp
-					 2 - ixpvSO
-					 3 - ixpvSOXD
+					 2 - ixpvsO
+					 3 - ixpvsOXD
 
 					When in doubt, search '${BASH_SOURCE[0]/$ROOT\//}' for occurrences of DEBUG/C
 					where C is the debug flag.
@@ -362,21 +387,35 @@ install() {
 		file_opts_verbose=""
 	fi
 
+	# SERVER doubles as an input filter and, inside the loop, as the build var
+	# naming the server being deployed to. Capture the filter before it is reused.
+	local server_filter="${SERVER:-}"
+
 	for app in "$@"; do
 		DROP_TO_SHELL=""
 
-		# deployments may have multiple nodes:
-		query="SELECT node_id FROM deployment WHERE app_name='$app' AND env_name='$ENV'"
+		# deployments may have multiple nodes, each on its own server:
+		query="SELECT d.server_name, d.node_id FROM deployment d INNER JOIN server s ON s.name=d.server_name WHERE d.app_name='$app' AND d.env_name='$ENV'"
+		if [ "$server_filter" != "" ]; then
+			query="$query AND d.server_name='$server_filter'"
+		fi
 		if [ "${NODE_ID:-}" != "" ]; then
-			query="$query AND node_id='$NODE_ID'"
+			query="$query AND d.node_id='$NODE_ID'"
 		fi
 		if [ "${ROLE:-}" != "" ]; then
-			query="$query AND role='$ROLE'"
+			query="$query AND s.role='$ROLE'"
 		fi
-		for node_id in $(_query <<< "$query"); do
+		query="$query ORDER BY d.node_id"
+
+		# Read into an array rather than piping: the DEBUG=p prompt below uses
+		# 'select', which would otherwise consume the loop's input.
+		local targets; mapfile -t targets < <(_query <<< "$query")
+
+		for target in "${targets[@]}"; do
+			IFS='|' read -r SERVER node_id <<< "$target"
 			_info() {
 				if [ "${DEBUG/i}" != "$DEBUG" ]; then
-					echo "[app=$app, node_id=$node_id, ENV=$ENV, DO=$DO]" "$@" >&2
+					echo "[app=$app, server=$SERVER, node_id=$node_id, ENV=$ENV, DO=$DO]" "$@" >&2
 				fi
 			}
 
@@ -416,7 +455,9 @@ install() {
 			build_vars="$(for f in $build_vars; do echo "$f"; done | sort | uniq)"
 
 			local remote_wd;
-			remote_wd="$($shell <<< "mkdir -p${file_opts_verbose} scripts && cd scripts && pwd")"
+			# Not -p$file_opts_verbose: with 'O' set, mkdir -v prints to stdout and
+			# ends up captured as part of the path.
+			remote_wd="$($shell <<< "mkdir -p scripts && cd scripts && pwd")"
 
 			debug_on
 
@@ -540,6 +581,10 @@ install() {
 
 				if [ -d "$local_dir" ] && [ "$(find "$local_dir" -type f | wc -l)" -gt 0 ]; then
 					rsync_opts=("-prL${file_opts_verbose}" "--delete")
+					if [ "${DEBUG/D}" != "$DEBUG" ]; then
+						# (D)ry-run must not write to the target either.
+						rsync_opts+=("-n")
+					fi
 					$shell <<<"mkdir -p${file_opts_verbose} \"$remote_dir\""
 					if [ "$ssh" != "" ]; then
 						# staging dir is created by $shell (sudo when privileged), so the
@@ -567,13 +612,13 @@ install() {
 						if [ "${DEBUG/D}" != "$DEBUG" ]; then
 							_info "Not executing remote script, as (D)ry-run debug flag is set."
 							cat <<-EOF
-								$shell <<< "export DEBUG=$DEBUG; export ENV=$ENV; $artifacts/$script_name.sh";
+								$shell <<< "export DEBUG=$DEBUG; export ENV=$ENV; export SERVER=$SERVER; $artifacts/$script_name.sh";
 							EOF
 						else
 							if [ "${DEBUG/i}" != "${DEBUG}" ]; then
 								_info "Executing $artifacts/$script_name.sh" >&2
 							fi
-							$shell <<< "export DEBUG=$DEBUG; export ENV=$ENV; $artifacts/$script_name.sh";
+							$shell <<< "export DEBUG=$DEBUG; export ENV=$ENV; export SERVER=$SERVER; $artifacts/$script_name.sh";
 						fi
 					)
 				elif [ "${DEBUG/i}" != "${DEBUG}" ]; then

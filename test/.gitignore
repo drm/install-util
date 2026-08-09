@@ -1,3 +1,4 @@
 /config.db
 /apps/*/artifacts
 /scripts
+/config.db.sql

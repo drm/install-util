@@ -105,12 +105,16 @@ Generally speaking, installing an app will follow these steps:
 
 1. The file `install.sh` in the `apps/$APPNAME` directory is checked. If it
    doesn't exist, it is considered an invalid app name and the script exits.
-2. The server to connect to is looked up using the `deployments` section of
-   `config.json`. If the server is called "local", the local shell is used to execute 
-   commands, otherwise, it is assumed to be a valid designation for use in calls
-   to SSH. If the deployment is not configured, the script exits with an error
-   message. Each server name corresponds to an SSH Host section, as configured in
-   `ssh/config`.
+2. The servers to deploy to are looked up in the `deployment` table for this app
+   and environment. Each matching `node_id` row names its own server, so one app
+   may be deployed to several servers within one environment; each is visited in
+   turn. If the deployment is not configured, the script exits with an error
+   message. A server called "local" runs in the local shell; otherwise the server
+   name is the SSH Host alias, as configured in `ssh/config`.
+
+   Three environment variables narrow the selection: `SERVER=<name>` picks one
+   server, `NODE_ID=<n>` one node, and `ROLE=<role>` restricts to servers whose
+   `server.role` matches.
 3. If there is also a build.sh present, an `artifacts` directory is created within
    the app directory, with the selected environment as a subdirectoy. The full path
    to this directory is assigned to the `$artifacts` variable for use in the build.sh
@@ -139,7 +143,10 @@ The following variables are available to all build and install scripts:
 - `$NAMESPACE` - The project's namespace, useful for prefixing, especially when
   needing to run multiple projects locally. This is declared in project.sh
 - `$app` - The name of the app that is currently being installed.
-- `$server` - The server name that is used for deployment.
+- `$SERVER` - The name of the server currently being deployed to. A deployment
+  may span several servers within one environment (one `node_id` row each), so
+  a script that needs to know *where* it is running must key on this rather
+  than on `$ENV`.
 - `$resources` - a full path to the resources directory of the app. In
   `build.sh` this refers to the local directory; in `install.sh` this refers to
   the rsync'd remote. Note that it remains empty if no `build.sh` exists.
@@ -152,33 +159,32 @@ that this variable can be amended on a per-app per-deployment basis in the
 `vars.sh` file.
 
 ### Debugging
-While creating new apps, it is advisable to enable debugging at level 2 or higher
-as long as the script is still in development:
+`DEBUG` holds a set of single-character flags. Run `DEBUG=? ./install.sh` to
+print them:
+
+| Flag | Effect |
+|------|--------|
+| `X`  | trace install-util itself with `bash -x` |
+| `x`  | run the generated scripts with `bash -x` |
+| `s`  | print every SQL statement |
+| `v`  | print the variable declarations baked into each script |
+| `i`  | print info messages |
+| `p`  | prompt at vital stages (show script, drop to a shell, continue) |
+| `O`  | make file operations verbose (rsync, mkdir) |
+| `D`  | dry run: rsync with `-n`, and do not execute the generated scripts |
+
+Three numeric shortcuts expand to common combinations:
 
 ```
-DEBUG=1 ./install.sh testing mysql redis
+DEBUG=1 ./install.sh testing mysql redis    # ixp
+DEBUG=2 ./install.sh testing mysql redis    # ixpvsO
+DEBUG=3 ./install.sh testing mysql redis    # ixpvsOXD  -- the dry run
 ```
 
-This will add 'set -x' tracing to the scripts.
-
-```
-DEBUG=2 ./install.sh testing mysql redis
-```
-
-This will print the script that would otherwise be executed on
-the configured server and thus effectively serves as a dry-run.
-Also, the rsync that takes care of transporting the artifacts
-and resources is executed using a '-n' (dry-run) flag.
-
-```
-DEBUG=3 ./install.sh testing mysql redis
-```
-
-This will print the resulting installation script using `envsubst` which
-tries to expand as much of the variables in the script as possible. This is
-useful to easily spot escape and/or quoting errors. Note that this isn't 
-exactly the way bash works, so it should only be used as a means of debugging
-and inspection.
+`DEBUG=3` is the one to reach for before a real deploy: it prints the command
+that would have been executed and leaves the target untouched. Note that
+`build.sh` still runs locally, so any secrets it fetches are still written into
+the artifacts directory.
 
 ### Application-specifics
 
