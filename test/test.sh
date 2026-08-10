@@ -113,7 +113,7 @@ run-tests() {
 
 ## The v5 reference SQL must only ever add.
 test-schema-is-additive() {
-	for column in sudo installed_describe; do
+	for column in sudo version; do
 		assert-eq "deployment.$column" \
 			"$(_query <<< "SELECT COUNT(1) FROM pragma_table_info('deployment') WHERE name='$column'")" "1"
 	done

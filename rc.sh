@@ -48,10 +48,8 @@ _framework_fn_sums() {
 	done
 }
 
-## Warn when project.sh replaces a framework function. Overriding is allowed --
-## project.sh is sourced last on purpose -- but a silently different signature
-## is a real hazard: _cfg_get_ip takes <env> <app>, and two projects define it
-## reversed, so deleting their override would swap the arguments unnoticed.
+## Warn when project.sh replaces a framework function; two projects define
+## _cfg_get_ip with reversed arguments, which turns silent if the override goes.
 _check_overrides() {
 	local before="$1" after="$2" fn sum_after sum_before
 	while read -r fn sum_after; do
@@ -387,8 +385,7 @@ install() {
 		file_opts_verbose=""
 	fi
 
-	# SERVER doubles as an input filter and, inside the loop, as the build var
-	# naming the server being deployed to. Capture the filter before it is reused.
+	# SERVER is reused below as the per-deployment build var, so capture the filter.
 	local server_filter="${SERVER:-}"
 
 	for app in "$@"; do
@@ -407,8 +404,7 @@ install() {
 		fi
 		query="$query ORDER BY d.node_id"
 
-		# Read into an array rather than piping: the DEBUG=p prompt below uses
-		# 'select', which would otherwise consume the loop's input.
+		# Not a pipe: the DEBUG=p 'select' below would consume the loop's input.
 		local targets; mapfile -t targets < <(_query <<< "$query")
 
 		for target in "${targets[@]}"; do
@@ -455,8 +451,7 @@ install() {
 			build_vars="$(for f in $build_vars; do echo "$f"; done | sort | uniq)"
 
 			local remote_wd;
-			# Not -p$file_opts_verbose: with 'O' set, mkdir -v prints to stdout and
-			# ends up captured as part of the path.
+			# No -v here: it would print to stdout and land inside the captured path.
 			remote_wd="$($shell <<< "mkdir -p scripts && cd scripts && pwd")"
 
 			debug_on

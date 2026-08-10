@@ -13,8 +13,8 @@ project, and framework SQL only ever adds.
 
 | Owner | Objects |
 |---|---|
-| framework | the key columns of `app`, `env`, `server`, `deployment`; `deployment.sudo`; `server.kind`/`role`/`host_name`; `meta` |
-| project | `deployment.version`, `deployment.publish_port`, `app.internal_port`, `app.ordinal`, `app.description`, `app.is_auto_install`, `env.services_env`, `app.ip_suffix`, `env.ip_prefix`, `vw_app`, every `vm*` table, and all project views |
+| framework | the key columns of `app`, `env`, `server`, `deployment`; `deployment.sudo`; `deployment.version`; `server.kind`/`role`/`host_name`; `meta` |
+| project | `deployment.publish_port`, `app.internal_port`, `app.ordinal`, `app.description`, `app.is_auto_install`, `env.services_env`, `app.ip_suffix`, `env.ip_prefix`, `vw_app`, every `vm*` table, and all project views |
 
 Dropping anything is a project decision, made in that project. If framework SQL
 ever needs to drop or rebuild, that is a bug in the framework SQL.
