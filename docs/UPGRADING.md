@@ -1,7 +1,7 @@
 # Upgrading a project to a newer install-util
 
-This framework is vendored by six projects, each with its own database. Those
-databases have diverged, and there is deliberately **no migration runner**:
+This framework is vendored by several projects, each with its own database.
+Those databases have diverged, and there is deliberately **no migration runner**:
 reconciling them is a judgement call, made per project by a person reading the
 diff. `sql/upgrade-vN.sql` is reference SQL you read, adapt and apply.
 
@@ -24,12 +24,11 @@ ever needs to drop or rebuild, that is a bug in the framework SQL.
 Do these on a branch, in order. The first three change nothing you cannot throw
 away with a `git checkout`.
 
-**1. Bump.** Point the submodule at the new tag and record the floor:
+**1. Bump.** Point the submodule at the new tag:
 
-    git -C install-util fetch origin && git -C install-util checkout <tag>
-    echo '>=<tag>' > install-util.version
+    git -C install-util fetch origin --tags && git -C install-util checkout <tag>
 
-Rollback: `git checkout -- install-util`. No state has been touched.
+Rollback: `git checkout -- install-util`.
 
 **2. Apply the SQL by hand.** Read `install-util/sql/upgrade-vN.sql`, drop the
 statements your database already satisfies, and apply the rest through the
