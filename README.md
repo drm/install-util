@@ -3,6 +3,18 @@
 This repository provides a bash/ssh-based utility for practically scaffolding
 a provisioning and/or deployment configuration.
 
+Releases are tags on `master`; see `docs/RELEASING.md` for the tagging policy
+and `docs/UPGRADING.md` for moving a project onto a newer one.
+
+## Where this repo lives
+
+The canonical remote is private. `master` is protected, merges are rebase-only,
+and every change lands through a reviewed pull request.
+
+Nothing is mirrored to a public remote. Keep it that way: this repository is
+shared by every estate that vendors it, so it must never carry a customer name,
+hostname, address or version.
+
 ## Setting up
 ### Interactive shell
 
